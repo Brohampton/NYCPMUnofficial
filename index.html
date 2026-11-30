@@ -939,6 +939,17 @@ select.subsel{font:inherit;font-size:.82rem;color:var(--ink);background:var(--bg
 #laytoast.retry,#laytoast.denied{border-color:var(--inh);color:var(--inh)}
 #itemorder .librow.justmoved{background:var(--accent-soft);transition:background .6s}
 @media (prefers-reduced-motion:reduce){#herodot{display:none}.card:hover{transform:none}}
+
+/* full screen inside the site */
+.examframe.fs{position:fixed;inset:0;z-index:10000;margin:0;border:0;border-radius:0;background:var(--bg)}
+.examframe.fs iframe{height:100vh!important;height:100dvh!important;width:100%}
+.examframe .fsexit{display:none}
+.examframe.fs .fsexit{display:inline-flex;position:fixed;z-index:10001;top:calc(8px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));
+  box-shadow:var(--shadow);background:var(--panel)}
+body.fsopen{overflow:hidden}
+body.fsopen .tabbar{display:none}
+/* the section's render containment would otherwise trap the fixed box inside it */
+body.fsopen .view.on{content-visibility:visible;contain:none}
 </style>
 </head>
 <body>
@@ -2198,7 +2209,7 @@ $('#lpass').addEventListener('keydown',function(e){if(e.key==='Enter')$('#loginb
 /* ---------------- backend (Google Apps Script) ---------------- */
 /* Bumped whenever this file changes, so you can tell at a glance whether a
    particular browser is running the current copy or an old cached one. */
-var BUILD='2026-11-30a';
+var BUILD='2026-11-30b';
 
 /* ---- can this browser actually keep anything? ----
    Everything the site remembers — your sign-in, your answers, your scores
@@ -3034,7 +3045,7 @@ function openReview(examId,aid){
     fr.srcdoc=reviewShim()+code+
       '<scr'+'ipt>('+examReviewPatch.toString()+')('+JSON.stringify({ans:att.ans,fl:att.fl||{},el:att.el||0})+');</scr'+'ipt>';
   });
-  $('#revfull').onclick=function(){ if(fr.requestFullscreen)fr.requestFullscreen(); };
+  $('#revfull').onclick=function(){ frameFull(fr); };
 }
 function examShim(examId){
   var P=examPrefix(examId);
@@ -3053,7 +3064,8 @@ function examShim(examId){
   'try{Object.defineProperty(window,"sessionStorage",{configurable:true,get:function(){return shim}})}catch(e){}'+
   '})();</scr'+'ipt>'+
   '<scr'+'ipt>('+examRevealPatch.toString()+')();</scr'+'ipt>'+
-  '<scr'+'ipt>('+examResultPatch.toString()+')('+JSON.stringify(examId)+');</scr'+'ipt>';
+  '<scr'+'ipt>('+examResultPatch.toString()+')('+JSON.stringify(examId)+');</scr'+'ipt>'+
+  '<scr'+'ipt>document.addEventListener("keydown",function(e){if(e.key==="Escape"){try{if(window.parent.nycpmFsExit)window.parent.nycpmFsExit()}catch(x){}}},true);</scr'+'ipt>';
 }
 /* Identifies what is currently loaded in the exam frame, so the frame is never
    rebuilt underneath a student who is part-way through an attempt. */
@@ -3099,6 +3111,14 @@ function openExam(id,force){
   }
 
   restoreExamState(p.id);
+  /* a finished attempt rescued from a bare full-screen copy is opened straight
+     away, so it is recorded on the account without anyone pressing Resume */
+  if(adoptStrayState(p.id,code)===2){
+    fr.addEventListener('load',function once(){
+      fr.removeEventListener('load',once);
+      setTimeout(function(){try{var b=fr.contentDocument.getElementById('resumebtn');if(b&&!b.hidden)b.click();}catch(e){}},150);
+    });
+  }
   fr.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads');
   fr.srcdoc=examShim(p.id)+code;
   mountedExam={id:p.id,sig:sig};
@@ -3107,13 +3127,81 @@ function openExam(id,force){
   bindExamButtons(p,fr,code);
   startExamSniffer(p,fr);
 }
+/* ---------------- full screen ----------------
+   Full screen used to ask the browser to make the exam frame itself full
+   screen, and where it could not (iPhone, many iPads) it opened a bare copy
+   of the paper in a new tab. That copy had none of the site around it: the
+   score never reached the account, and its answers were saved somewhere the
+   site never looked. Now the exam's own box fills the screen — the same
+   frame, never reloaded — with true full screen on top wherever the browser
+   allows it. */
+function frameFull(fr){
+  var w=fr&&fr.parentNode; if(!w)return;
+  var b=w.querySelector('.fsexit');
+  if(!b){
+    b=document.createElement('button');b.type='button';b.className='btn small fsexit';b.textContent='Exit full screen';
+    b.addEventListener('click',function(){frameFullExit()});
+    w.appendChild(b);
+  }
+  w.classList.add('fs');document.body.classList.add('fsopen');
+  try{
+    var rq=w.requestFullscreen||w.webkitRequestFullscreen;
+    if(rq){var pr=rq.call(w);if(pr&&pr.catch)pr.catch(function(){});}
+  }catch(e){}
+  try{fr.focus()}catch(e){}
+}
+function frameFullExit(){
+  $$('.examframe.fs').forEach(function(w){w.classList.remove('fs')});
+  document.body.classList.remove('fsopen');
+  try{
+    var fe=document.fullscreenElement||document.webkitFullscreenElement;
+    if(fe){var ex=document.exitFullscreen||document.webkitExitFullscreen;if(ex){var pr=ex.call(document);if(pr&&pr.catch)pr.catch(function(){});}}
+  }catch(e){}
+}
+function fsChanged(){
+  var fe=document.fullscreenElement||document.webkitFullscreenElement;
+  if(!fe&&document.querySelector('.examframe.fs')){
+    $$('.examframe.fs').forEach(function(w){w.classList.remove('fs')});
+    document.body.classList.remove('fsopen');
+  }
+}
+document.addEventListener('fullscreenchange',fsChanged);
+document.addEventListener('webkitfullscreenchange',fsChanged);
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&document.querySelector('.examframe.fs'))frameFullExit();});
+/* Esc pressed inside the quiz itself */
+window.nycpmFsExit=function(){if(document.querySelector('.examframe.fs'))frameFullExit();};
+window.addEventListener('hashchange',function(){
+  var r=currentRoute()[0]; if(r!=='exam'&&r!=='review')frameFullExit();
+});
+
+/* An attempt made in one of those bare copies was saved under the paper's own
+   name, outside this exam's space on the device. Opening the exam brings it
+   back in. Returns 2 when a finished attempt was brought back. */
+function adoptStrayState(examId,code){
+  try{
+    var pre=examPrefix(examId),re=/\b(?:var|let|const)\s+(\w*KEY\w*)\s*=\s*["']([^"'\\]{3,90})["']/g,m,moved=0,finished=false;
+    while((m=re.exec(code))){
+      var k=m[2];
+      if(/^nycpm/i.test(k))continue;
+      var stray=localStorage.getItem(k); if(stray==null)continue;
+      var mine=localStorage.getItem(pre+k),so=null,mo=null;
+      try{so=JSON.parse(stray)}catch(e){}
+      try{mo=JSON.parse(mine)}catch(e){}
+      var take=false;
+      if(mine==null)take=true;
+      else if(so&&typeof so==='object'&&so.done===true){
+        take=!(mo&&mo.done===true&&JSON.stringify(mo.ans)===JSON.stringify(so.ans));
+      }
+      if(take){localStorage.setItem(pre+k,stray);moved++;if(so&&so.done===true)finished=true;}
+      localStorage.removeItem(k);
+    }
+    return finished?2:moved?1:0;
+  }catch(e){return 0}
+}
 function bindExamButtons(p,fr,code){
   $('#examreset').onclick=function(){ if(!confirm('Clear your own answers for this exam?'))return; clearExam(p.id);
     pushProgress(p.id,null,null,true); lastPushed[p.id]=null; mountedExam=null; openExam(p.id,true); renderExams(); };
-  $('#examfull').onclick=function(){
-    if(fr.requestFullscreen)fr.requestFullscreen();
-    else openFile({name:p.title+'.html',type:'text/html',data:'data:text/html;charset=utf-8,'+encodeURIComponent(code)});
-  };
+  $('#examfull').onclick=function(){ frameFull(fr); };
 }
 /* The single place a finished result is recorded, whichever trigger spotted it.
    Called by the in-frame patch above the moment grading happens, by the poll
