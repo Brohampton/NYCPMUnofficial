@@ -1,5 +1,6 @@
-/* NYCPM Unofficial — offline shell.
-   Upload this file to the root of the site, next to index.html.
+/* NYCPM Unofficial — offline shell (v6).
+   Upload this file to the root of the site, next to index.html, together with
+   manifest.webmanifest and the four icon-*.png files.
    If it is missing the site still works exactly as before; registration
    simply fails and is ignored.
 
@@ -11,9 +12,11 @@
      these carry published content and must never be stale
    - the Apps Script backend, Google Drive and Google Fonts: never touched here
    - images and everything else same-origin: cache first, refreshed in the background
+   - v6: the web-app manifest and icons are kept too, so the site opens from a
+     phone's home screen with no network at all
 */
-var VERSION = 'nycpm-v5';
-var SHELL   = ['./', './index.html'];
+var VERSION = 'nycpm-v6';
+var SHELL   = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', function (e) {
   self.skipWaiting();
